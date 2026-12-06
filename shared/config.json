@@ -1,0 +1,10 @@
+{
+  "final": {
+    "launch_dates_file": "features/launch_dates.csv",
+    "default_model": "XGBoost",
+    "models": {
+      "Random Forest": "random_forest.joblib",
+      "XGBoost": "model.joblib"
+    }
+  }
+}

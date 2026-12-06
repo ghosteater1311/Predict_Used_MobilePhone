@@ -1,3 +1,10 @@
 {
-  "data_file": "data/data_clean.csv"
+  "data_file": "data/data_clean.csv",
+  "clean_file": "data/clean.csv",
+  "features_file": "data/features.csv",
+  "split_files": {
+    "train": "data/data_release/train.csv",
+    "val": "data/data_release/val.csv",
+    "test": "data/data_release/test.csv"
+  }
 }

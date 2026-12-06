@@ -1,18 +1,29 @@
-"""Train three price models and print their scores on the same test file."""
+"""Run the training option selected in config.json next to this file."""
 
-import argparse
 import json
+import sys
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
-from sklearn.compose import TransformedTargetRegressor
+from sklearn.compose import ColumnTransformer, TransformedTargetRegressor
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import r2_score
+from sklearn.impute import SimpleImputer
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder
 from xgboost import XGBRegressor
 
+
+CONFIG_PATH = Path(__file__).resolve().with_name("config.json")
+NAMES = ["hang", "dong_may", "tinh_trang", "tinh"]
+NUMBERS = [
+    "so_anh", "so_tin_da_ban_cua_nguoi_ban", "dung_luong_gb", "pin_pct",
+    "co_zin", "co_tray", "co_vo", "co_loi_man", "co_thay_pin", "co_icloud_lock",
+    "co_mat_face", "co_xac", "co_fullbox", "co_bao_hanh",
+]
+AGE = "months_since_launch"
 
 GROUP_COLUMNS = ["dong_may", "dung_luong", "tinh_trang"]
 FEATURES = ["hang", *GROUP_COLUMNS]
@@ -85,12 +96,16 @@ def evaluate_prices(actual, predicted):
     }
 
 
-def main(config_path, option=None):
+def main(config_path=CONFIG_PATH):
     config = json.loads(config_path.read_text(encoding="utf-8"))
+    option = str(config["training_option"])
+    if option == "final":
+        train_final(config["final"], config_path.parent)
+        return
+
     training_files = config["training_files"]
-    option = str(config["training_option"] if option is None else option)
     if option not in training_files:
-        raise ValueError(f"Choose a training option from {', '.join(training_files)}.")
+        raise ValueError(f"Set training_option in config.json to final or one of: {', '.join(training_files)}.")
 
     train = load_listings(config_path.parent / training_files[option])
     test = load_listings(config_path.parent / config["test_file"])
@@ -109,9 +124,78 @@ def main(config_path, option=None):
     print(results.to_string(float_format="{:,.3f}".format, na_rep="N/A"))
 
 
+def load_release_splits(config, folder, splits):
+    """Read the chosen groups and find each listing's age on its posting date."""
+    if __package__ and "." in __package__:
+        from ..features.add_launch_age import add_launch_age
+    else:
+        if not __package__:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from features.add_launch_age import add_launch_age
+
+    parts = []
+    for split in splits:
+        frame = pd.read_csv(
+            folder / config["split_files"][split], index_col="list_id", dtype={"list_id": "string"},
+            usecols=["list_id", *NAMES, *NUMBERS, TARGET],
+        )
+        parts.append(frame.assign(split=split))
+    pool = pd.concat(parts, verify_integrity=True)
+    dates = pd.read_csv(
+        folder / config["clean_file"], index_col="list_id", dtype={"list_id": "string", "split": "string"},
+        usecols=["list_id", "thoi_gian_dang", "split"], parse_dates=["thoi_gian_dang"],
+    )
+    pool = pool.join(dates.rename(columns={"split": "split_clean"}), validate="one_to_one")
+    if pool.index.hasnans or pool["thoi_gian_dang"].isna().any():
+        raise ValueError("Every listing needs an ID and a posting date.")
+    if not pool["split"].eq(pool["split_clean"]).fillna(False).all():
+        raise ValueError("Each listing must have the same split as in clean.csv.")
+    if not (np.isfinite(pool[TARGET]) & pool[TARGET].gt(0)).all():
+        raise ValueError("The first asking prices must be positive and finite.")
+    return add_launch_age(pool, date_col="thoi_gian_dang", dates_file=folder / config["launch_dates_file"])
+
+
+def load_training_pool(config, folder):
+    return load_release_splits(config, folder, ("train", "val"))
+
+
+def make_price_model(name, xgboost_settings=None):
+    if name == "Random Forest":
+        tree = RandomForestRegressor(n_estimators=100, min_samples_leaf=1, max_features=0.5,
+                                     random_state=42, n_jobs=2)
+        age_rule = SimpleImputer(strategy="constant", fill_value=-1, keep_empty_features=True)
+    elif name == "XGBoost":
+        if xgboost_settings is None:
+            xgboost_settings = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))["final"]["xgboost_settings"]
+        tree = XGBRegressor(**xgboost_settings, tree_method="hist", objective="reg:squarederror",
+                            random_state=42, n_jobs=2)
+        age_rule = "passthrough"
+    else:
+        raise ValueError(f"Unknown model: {name}")
+
+    encoder = OneHotEncoder(min_frequency=5, handle_unknown="infrequent_if_exist",
+                            sparse_output=False, dtype=np.float32)
+    preprocess = ColumnTransformer([
+        ("names", encoder, NAMES),
+        ("numbers", SimpleImputer(strategy="median", add_indicator=True), NUMBERS),
+        ("launch_age", age_rule, [AGE]),
+    ])
+    return TransformedTargetRegressor(regressor=make_pipeline(preprocess, tree),
+                                      func=np.log, inverse_func=np.exp)
+
+
+def train_final(config, folder):
+    pool = load_training_pool(config, folder)
+    inputs = pool[[*NAMES, *NUMBERS, AGE]]
+    print(f"Training listings: {len(pool):,}. Known launch age: {inputs[AGE].count():,}.", flush=True)
+    for name, file_name in config["models"].items():
+        model = make_price_model(name, config["xgboost_settings"])
+        model.fit(inputs, pool[TARGET])
+        path = folder / file_name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        joblib.dump(model, path, compress=3)
+        print(f"{name}: saved {file_name}", flush=True)
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.json"))
-    parser.add_argument("--option", help="Use this training option for one run.")
-    args = parser.parse_args()
-    main(args.config, args.option)
+    main()

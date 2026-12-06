@@ -1,8 +1,27 @@
 {
-  "training_option": "9827",
+  "training_option": "final",
   "training_files": {
-    "9827": "../../data/9827prods.csv",
-    "11968": "../../data/11968prods.csv"
+    "9827": "../../data/data_for_prep_model/9827prods.csv",
+    "11968": "../../data/data_for_prep_model/11968prods.csv"
   },
-  "test_file": "../../data/2062test.csv"
+  "test_file": "../../data/data_for_prep_model/2062test.csv",
+  "final": {
+    "split_files": {
+      "train": "../../data/data_release/train.csv",
+      "val": "../../data/data_release/val.csv",
+      "test": "../../data/data_release/test.csv"
+    },
+    "clean_file": "../../data/clean.csv",
+    "launch_dates_file": "../features/launch_dates.csv",
+    "xgboost_settings": {
+      "n_estimators": 750,
+      "max_depth": 9,
+      "learning_rate": 0.10
+    },
+    "default_model": "XGBoost",
+    "models": {
+      "Random Forest": "../../results/random_forest.joblib",
+      "XGBoost": "../../results/model.joblib"
+    }
+  }
 }
