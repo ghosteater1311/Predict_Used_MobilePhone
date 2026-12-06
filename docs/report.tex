@@ -1,0 +1,242 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T5,T1]{fontenc}
+\usepackage{lmodern,booktabs,amsmath,microtype}
+\usepackage[a4paper,margin=24mm]{geometry}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\renewcommand{\arraystretch}{1.16}
+\newcommand{\file}[1]{\texttt{\detokenize{#1}}}
+\begin{document}
+{\LARGE\bfseries Predicting the first asking price of a used phone\par}
+{\large Data Science project \hfill December 2026\par}
+
+A seller lists a used phone. We know its model, storage and condition. Can we guess the first price in the ad? We study listings from {\fontencoding{T5}\selectfont Chợ Tốt} in Vietnam. Our target, \file{gia_ban_dau}, is the first asking price in Vietnamese dong (VND). The final sale price is unknown.
+
+\section{Theory background}
+One row is one phone ad. A \emph{feature} is a detail we can read from the ad, such as storage. The \emph{target} is the answer we want the model to learn. During training we have both. When we make a guess for a new ad, we give the model only the features.
+\[
+\underbrace{x}_{\text{phone details}}\quad\longrightarrow\quad
+\underbrace{\hat y(x)}_{\text{price guess in VND}}
+\qquad
+\underbrace{y}_{\text{seller's first asking price in VND}}.
+\]
+
+\subsection{Median baseline}
+Our first method uses a rule that a reader can check by hand. Match the phone model, storage and condition to training ads. Let $n$ be the number of matches and $y_1,\ldots,y_n$ their asking prices.
+\[
+\hat y(x)=
+\begin{cases}
+\operatorname{median}(y_1,\ldots,y_n) & \text{if all three details are known and }n\geq 10,\\
+\text{no guess} & \text{otherwise.}
+\end{cases}
+\]
+For ten matching Redmi Note 13 Pro listings with 256 GB, the 5th and 6th prices in order were 3.0 and 3.1 million VND. The middle price was $(3.0+3.1)/2=\mathbf{3.05}$ million VND. A single very high price has little effect on the middle. Ten is the team's minimum. With 40 matches we use all 40. With nine, we leave the guess blank.
+
+\subsection{Random Forest}
+A forest is a group of decision trees. To see how one tree learns a question about storage, consider four training ads.
+
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+Training ad & A & B & C & D\\
+\midrule
+Storage (GB) & 64 & 64 & 256 & 256\\
+Asking price (million VND) & 4 & 4 & 9 & 9\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Our trees learn $z=\ln(y)$, the natural log of the price. If one group contains all four ads, its average log price gives a guess of 6 million VND after conversion. Try this question. \emph{Is storage above 128 GB?} The two groups can now give different guesses.
+\[
+\begin{aligned}
+\text{No (A, B):}\quad &\exp\big((\ln 4+\ln 4)/2\big)=4,\\
+\text{Yes (C, D):}\quad &\exp\big((\ln 9+\ln 9)/2\big)=9.
+\end{aligned}
+\]
+Here prices are in millions of VND. This split gives zero error on these four ads. A question about a detail shared by all four ads would give no gain. In training, a tree tries questions and can ask another question inside each new group. A final group is called a \emph{leaf}. A new phone follows the saved answers to one leaf.
+
+\newpage
+\textbf{How the forest combines its trees.}
+One tree can change if we change a few training ads. A Random Forest grows many trees. Each tree draws its own sample of training ads, and the same ad can be drawn more than once. At each split the tree tries a random set of input columns. It chooses the question that leaves the smallest sum of squared log-price errors across the two groups it creates. This gives different trees a chance to learn different paths. \href{https://doi.org/10.1023/A:1010933404324}{Breiman (2001).}
+
+Imagine a used iPhone 13 with 128 GB. One tree might ask about the phone model and storage. Another might ask about the brand and condition. Each leaf stores the average training log price for its own group. Let $T_t(x)$ be the leaf value from tree $t$. Each tree makes a full guess for this phone.
+\[
+\hat y_{\rm RF}(x)=\exp\!\left(
+\underbrace{\frac{T_1(x)+\cdots+T_{100}(x)}{100}}_{\text{average of 100 log-price guesses}}
+\right).
+\]
+For example, if a forest had just two trees with prices of 4 and 9 million VND after conversion, it would return $\exp((\ln 4+\ln 9)/2)=6$ million VND. The average happens on the log scale. The function $\exp$ takes us back to the price scale.
+
+\subsection{XGBoost}
+XGBoost starts with one log-price guess, $F_0$, for all training ads. Imagine that it keeps guessing too low for one model with 256 GB. Another tree can use model and storage to find those ads and raise their guesses. To learn the next change, it first needs the guesses from the trees already built. This is why it adds trees one at a time. \href{https://arxiv.org/abs/1603.02754}{Chen and Guestrin (2016).}
+
+For a training phone, the gap after tree $t-1$ is $r=\ln(y)-F_{t-1}(x)$. A positive gap means the guess is too low. The next tree looks for groups of phones with similar gaps. Its leaf gives a correction $h_t(x)$. Our learning rate is 0.10.
+\[
+\underbrace{F_t(x)}_{\text{new log guess}}
+=\underbrace{F_{t-1}(x)}_{\text{old log guess}}
++0.10\,\underbrace{h_t(x)}_{\text{tree correction}},
+\qquad
+\hat y_{\rm XGB}(x)=\exp(F_{750}(x)).
+\]
+Suppose the current guess is 4 million VND and the next tree gives $h_t(x)=0.20$. The log guess rises by $0.10\times0.20=0.02$. The new price is $4{,}000{,}000\times\exp(0.02)\approx\mathbf{4{,}080{,}805}$ VND. For a new ad, XGBoost follows the saved trees and adds their corrections. It can do this without knowing the seller's price.
+
+\newpage
+\section{Methods}
+\subsection{How we started with the 5 November file}
+In \file{load_data.ipynb}, we read 14,038 listings from \file{data_clean.csv}. In \file{split_data.ipynb}, four listings had a blank first price and four had a zero price. A blank gives us no price to learn. A zero gives no positive asking amount. We cannot tell what those sellers wanted buyers to pay. We removed these eight rows. We kept low and high positive prices in this step.
+
+We put whole posting days in date order. We used 9,827 listings for training (5 August to 27 October), 2,141 for validation (28 October to 1 November) and 2,062 for test (2 to 4 November). In \file{baseline.ipynb} we built the group price table. In \file{metrics.ipynb} we checked the scores by hand. In \file{random_forest.ipynb} and \file{xgboost.ipynb} we used brand, model, storage and condition. The forest had 100 trees and at least two examples per leaf. XGBoost had 250 trees, depth 5 and a learning rate of 0.10.
+
+In \file{compare_in_test_set.ipynb} we asked whether adding the validation listings helped. We fitted each model twice, first on 9,827 rows and then on 11,968. Both runs used the same settings and the same 2,062 test listings.
+
+\subsection{How we prepared the December release}
+In \file{prepare_data.ipynb}, we joined two files by \file{list_id}. Each ID appeared once in each file. The 18 phone details came from \file{features.csv}. The first price, dates and group came from \file{clean.csv}. We followed the team's \file{split} column and saved one CSV for each of the three groups in \file{data/data_release/}.
+
+\begin{center}
+\begin{tabular}{llrl}
+\toprule
+Group & Posting days in 2026 & Listings & Use \\
+\midrule
+Training & 5 Aug--12 Nov  & 19,914 & Learn the model \\
+Validation & 13--19 Nov & 5,212 & Choose the settings \\
+Test & 20--27 Nov & 5,621 & Check the saved models \\
+No group & 28 Nov--2 Dec & 3,477 & Leave out of these runs \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The two files contained 34,224 matching listings. Four fields give names for the brand, model, condition and province. Four numbers describe storage, battery health, photo count and the seller's sold-ad count. Ten yes/no fields tell us what the text mentions, such as scratches or a warranty. A zero in the scratches field means the text gave no match. The phone could still have scratches.
+
+\newpage
+\subsection{Follow one listing from features to a price}
+A training row in \file{prepare_data.ipynb} shows a 64 GB iPhone XS Max, listing ID 121804833. The seller first asked 3,150,000 VND. Here are some of the inputs the two December models see.
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Detail in the ad & Value passed to the trees & A question a tree can ask\\
+\midrule
+Phone model & iPhone XS Max column $=1$ & Is this an iPhone XS Max?\\
+Storage & 64 GB & Is storage at most 96 GB?\\
+Battery health & 90\%, missing flag $=0$ & Is battery health known?\\
+Mentions scratches & 0 & Does the text mention scratches?\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Both models get the same phone details. Common names become yes/no columns. Names seen fewer than five times in training share a column within their field. If a number such as storage is missing, the program fills it with the training median. For fields that had blanks during training, it adds a flag so the tree can learn whether a value was missing. The ID joins the files. The price supplies the training answer, $\ln(3{,}150{,}000)$. The trees ask questions only about the input columns.
+
+\textbf{Launch age in the demo.} The settings comparison used 18 inputs. For the saved models we added the number of months from the model's launch to the ad's posting date. This iPhone model had been on the market for 97.6 months. The owner's purchase date is unknown. The lookup table covers selected iPhones. When the date is missing, the forest gets $-1$ and XGBoost learns which branch to use for a missing age.
+
+\textbf{Follow the saved forest.} The first tree checks whether battery health is missing, whether the phone is an iPhone 17 Pro Max, and whether storage is at most 96 GB. For this ad the answers are no, no and yes. After more questions, its leaf gives 3,150,000 VND after conversion. The other trees can use other paths. Combining all 100 guesses gives \textbf{3,036,466 VND}.
+
+\textbf{Follow the saved XGBoost model.} Its first two trees both start by asking if launch age is below 70.5 months. This phone takes the older branch both times. Each tree then asks more questions. Here is the price after adding its corrections, rounded to VND.
+\[
+\underbrace{4{,}158{,}502}_{\text{after tree 1}}
+\quad\longrightarrow\quad
+\underbrace{3{,}806{,}402}_{\text{after tree 2}}
+\quad\longrightarrow\quad\cdots\quad\longrightarrow\quad
+\underbrace{3{,}169{,}558}_{\text{after tree 750}}.
+\]
+These are running guesses for one training ad. We use later ads to check how well the models price phones they have never seen.
+
+\newpage
+
+\subsection{How we chose the tree settings}
+In \file{select_models.ipynb}, each model learned from 19,914 listings using 18 inputs. We chose the settings with the lowest mean absolute error (MAE), the average size of the mistake in VND. Each run priced the same 5,212 later validation listings.
+
+\begin{center}
+\begin{tabular}{lr@{\qquad}rrr}
+\toprule
+\multicolumn{2}{l}{Random Forest, 100 trees} & \multicolumn{3}{l}{XGBoost, learning rate 0.10} \\
+\cmidrule(r){1-2}\cmidrule(l){3-5}
+Minimum leaf size & MAE (VND) & Trees & Depth & MAE (VND) \\
+\midrule
+2 & 1,468,939 & 250 & 5 & 1,837,551 \\
+1 & \textbf{1,415,688} & 500 & 5 & 1,624,301 \\
+5 & 1,637,326 & 500 & 7 & 1,503,221 \\
+7 & 1,698,869 & 750 & 7 & 1,432,701 \\
+  &           & 750 & 9 & \textbf{1,400,353} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Why 100 forest trees?} One decision tree gives one guess. In \file{random_forest.ipynb}, we set \file{n_estimators} to 100. Averaging many trees makes one unusual tree matter less. We kept 100 in all four December runs so we could test leaf size. Fewer trees cost less time but can give a less stable average. More trees cost more time and may change that average very little. We did not compare forest sizes.
+
+\textbf{Why one example per leaf?} We tested minimum leaf sizes of 1, 2, 5 and 7. Size 1 had the lowest validation MAE, 1,415,688 VND. Size 2 gave 1,468,939 VND. A minimum of 1 allows a rare phone to reach a leaf of its own. Larger leaves smooth the guesses but can mix phones with different prices. Size 1 can also fit an unusual ad too closely. The final forest has no fixed depth limit and tries about half of the input columns at each split.
+
+\textbf{Why a learning rate of 0.10 and a seed of 42?} The first XGBoost notebook used 0.10. Each tree adds one tenth of its proposed change. Smaller steps often need more trees. Larger steps move faster but can move a guess too far. We kept the rate fixed while testing tree count and depth. The seed 42 gives random choices a fixed starting point, so we can repeat the run. Other fixed seeds serve the same purpose. We did not test other seeds or rates.
+
+\textbf{Why stop at 750 trees and depth 9?} This pair had the lowest validation MAE we measured. At depth 7, going from 500 to 750 trees cut MAE by about 70,520 VND. At 750 trees, raising depth from 7 to 9 cut it by another 32,349 VND. Fewer or shallower trees run faster but can miss useful patterns. Deeper trees can form very small groups. Extra trees can keep correcting errors caused by chance. For example, a few older ads for scratched phones might have unusually high prices. If the model learns that pattern too closely, it may guess too high for similar phones posted next month. This is \emph{overfitting} which error can fall on training ads while rising on newer ads. We did not test larger settings.
+
+\textbf{From validation to the demo.} With launch age added, XGBoost's validation MAE was 1,399,058 VND and the forest's was 1,406,815 VND. Both priced all 5,212 ads. We chose XGBoost for its lower MAE. The final training script reads the XGBoost settings from \file{src/end2end/config.json} and fits both models on $19{,}914+5{,}212=25{,}126$ listings. In \file{final_test.ipynb} the baseline uses the same training rows. We check all three models on 5,621 later ads. An earlier comparison also used these test ads.
+
+\newpage
+\section{Experiments and results}
+\subsection{How we read the scores}
+We match each guess to its listing ID. If the seller asked 4 million VND and we guessed 3 million, the absolute error is 1 million VND and the percentage error is 25\%. We calculate four scores on the rows where a model gave a price.
+\begin{itemize}
+\item \textbf{MAE} is the average absolute error. \textbf{RMSE} squares each error, takes the average and then takes the square root. Large mistakes count more in RMSE.
+\item \textbf{$R^2$} compares squared errors with the errors from guessing the mean price of the scored listings. A score of 1 is a perfect fit. A score of 0 matches that simple guess. A negative score is possible.
+\item \textbf{Median percentage error} is the middle of the absolute percentage errors. Each percentage uses that phone's actual asking price.
+\end{itemize}
+The fifth score, \textbf{coverage}, uses every listing in the group. It is the number of guesses divided by the number of listings. A blank guess counts towards the total and lowers coverage.
+
+\subsection{Validation and test with launch age}
+The first table shows the December results on all listings available in each split. MAE and RMSE are in \textbf{millions of VND}. Error \% is the median absolute percentage error. Read the count before comparing error scores.
+
+\begin{center}
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+Model & Priced & Coverage & MAE & RMSE & $R^2$ & Error \% \\
+\midrule
+\multicolumn{7}{l}{\emph{Validation (19,914 training listings, 5,212 to price)}} \\
+Median baseline & 3,176 & 60.94\% & 1.239 & 2.012 & 0.943 & 11.36 \\
+Random Forest   & 5,212 & 100\%   & 1.407 & 2.593 & 0.890 & 17.03 \\
+XGBoost         & 5,212 & 100\%   & 1.399 & 2.559 & 0.893 & 16.83 \\
+\midrule
+\multicolumn{7}{l}{\emph{Test (25,126 training listings, 5,621 to price)}} \\
+Median baseline & 3,630 & 64.58\% & 1.242 & 2.088 & 0.931 & 12.45 \\
+Random Forest   & 5,621 & 100\%   & 1.468 & 2.672 & 0.872 & 17.59 \\
+XGBoost         & 5,621 & 100\%   & 1.343 & 2.491 & 0.889 & 16.78 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+For a fair comparison of all three methods, we now keep only the listings where all three gave a price. Every model has 100\% coverage \emph{inside this smaller group}. The following MAEs are in VND per listing.
+
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+Shared group & Listings & Median baseline & Random Forest & XGBoost \\
+\midrule
+Validation & 3,176 & 1,238,869 & 1,309,075 & 1,348,107 \\
+Test       & 3,630 & 1,241,802 & 1,407,816 & 1,272,113 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+On all 5,621 test phones, the average error was 1,343,282 VND for XGBoost and 1,468,110 VND for Random Forest. On the shared test phones, the median beat XGBoost by about 30,311 VND per listing. The other 1,991 test listings had no baseline guess. The full scores are in \file{shared/results.csv}. The individual guesses are in \file{results/test_predictions.csv}.
+
+\newpage
+\section{Discussion}
+\subsection{Why use a log price?}
+Suppose we guess 3 million VND for a phone listed at 2 million, and 21 million for one listed at 20 million. Both errors are 1 million VND. For the cheaper phone this is 50\% of its price. For the expensive phone it is 5\%. A log difference measures a ratio. Here $\log(3/2)\approx0.405$, while $\log(21/20)\approx0.049$. So during training, the first mistake matters more. We report errors in VND and percent so readers can see both the money and the share of the price.
+
+\subsection{Why did the order of the models change?}
+With 250 trees and depth 5, XGBoost made larger validation errors than the best forest. At depth 7, adding trees from 500 to 750 cut its MAE from 1.503 to 1.433 million VND. Keeping 750 trees and raising depth from 7 to 9 cut it again to 1.400 million. Extra trees can correct earlier errors. A deeper tree can use several details together. These changes helped on this validation set. Even deeper trees can cost more time and fit unusual training ads too closely.
+
+The baseline does well for common groups. On 380 shared Xiaomi test listings, its MAE was 689,469 VND and XGBoost's was 977,763 VND. On 2,478 shared Apple listings, XGBoost did better, with 1,262,417 VND against 1,317,906 VND for the median. A tree can use battery health and other details inside one phone group. In the saved XGBoost model, phone model had the highest importance score, followed by brand and launch age. These scores show which details helped the trees during training. They cannot tell us why a seller chose a price.
+
+\subsection{Does adding more listings always help?}
+On the first dataset, adding 2,141 validation listings raised baseline coverage from 997 to 1,077 of the same 2,062 test phones. On the 997 phones priced by every method in both runs, the median's MAE fell by 44,127 VND, the forest's by 24,172 VND and XGBoost's by 30,591 VND. More groups reached ten matches. The added listings were also newer, so this check cannot tell how much of the gain came from size alone.
+
+Data quality matters too. In the December training set, 2,530 listings had no storage value and 15,918 had no battery percentage. A tree can still give a price, but it has less detail about that phone. Some sellers may have edited their ads after the first visit. To check exactly what was visible on the first day, we would need a copy of the ad from that day.
+
+\subsection{Will the model follow next month's prices?}
+The demo uses today's date in Vietnam when it works out launch age. A tree can keep giving the same price until the age passes a split. Comparing different generations also mixes age with changes in phone quality. We cannot promise that each extra month lowers the price. A new phone release can change asking prices even for models already in the data.
+
+Our team proposes collecting and cleaning listings once a month, then fitting the models again. This is a plan for later work. New listings would let us check whether prices have moved and whether the next model gives better guesses on a later period.
+\end{document}
