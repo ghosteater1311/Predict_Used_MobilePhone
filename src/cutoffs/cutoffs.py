@@ -1,18 +1,20 @@
-# T8 bargain cut-offs
-# run: python cutoffs.py --du-doan du_doan_tam.csv        (val, chon nguong)
-#      python cutoffs.py --du-doan du_doan.csv --test     (5/12, check 1 lan tren test)
+# T8 bargain cut-offs, chay trong data/
+# val:  python ../src/cutoffs/cutoffs.py --du-doan du_doan_tam.csv
+# test: python ../src/cutoffs/cutoffs.py --du-doan ../results/test_predictions.csv --cot XGBoost --test
 import argparse
 import json
 
 import pandas as pd
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--du-doan", default="du_doan_tam.csv")  # cols: list_id, gia_hop_ly
+ap.add_argument("--du-doan", default="du_doan_tam.csv")
+ap.add_argument("--cot", default="gia_hop_ly")  # cot gia du doan trong file
 ap.add_argument("--test", action="store_true")
 args = ap.parse_args()
 
 c = pd.read_csv("clean.csv", low_memory=False, usecols=["list_id", "gia_ban_dau", "split"])
-d = (c.merge(pd.read_csv(args.du_doan), on="list_id")
+p = pd.read_csv(args.du_doan, usecols=["list_id", args.cot]).rename(columns={args.cot: "gia_hop_ly"})
+d = (c.merge(p, on="list_id")
       .merge(pd.read_csv("labels.csv"), on="list_id"))
 d["gap"] = d["gia_ban_dau"] / d["gia_hop_ly"] - 1
 
