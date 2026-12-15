@@ -1,0 +1,308 @@
+% Include with \input{sections/ml_evaluation.tex} in the main document.
+% Packages needed in the preamble are amsmath, booktabs, tikz and hyperref.
+% The preview sets page breaks. The main report can use its own layout.
+\providecommand{\mlpagebreak}{}
+\section{Machine Learning and Model Evaluation}
+\label{sec:ml-evaluation}
+
+How close can we get to a seller's first asking price using the details in a used phone ad? 
+
+Here, this is a \emph{regression} problem because we predict a number. Each row is one ad and its features $x$ include the phone model, storage and condition. The target $y$ is the first asking price (\texttt{gia\_ban\_dau}) in Vietnamese dong (VND) and the final sale price is unknown.
+\[
+\underbrace{x}_{\text{phone details}}\quad\xrightarrow{\text{trained model}}\quad
+\underbrace{\hat y(x)}_{\text{predicted price in VND}}
+\]
+
+We train both tree models on the natural log of the price $\ln(y)$. Consider two guesses that are each 1 million VND too high. A guess of 3 million for a 2 million phone is 50\% too high and a guess of 21 million for a 20 million phone is only 5\% too high.
+\[
+\ln(3/2)\approx 0.405 \qquad\text{and}\qquad \ln(21/20)\approx 0.049.
+\]
+On the log scale, the first mistake counts more because it is a larger share of the price. We use $\exp$ (exponential) to turn each final log-price guess back into VND before we score it.
+
+\mlpagebreak
+\subsection{Theoretical Background}
+
+\subsubsection{Median Baseline}
+We need at least $k$ training ads with the same known model, storage and condition. We sort all $m$ matching prices from lowest to highest, $y_1 \leq \cdots \leq y_m$.
+\[
+\hat y(x)=
+\begin{cases}
+y_{(m+1)/2} & \text{if }m\text{ is odd (take the middle price)},\\[2pt]
+(y_{m/2}+y_{m/2+1})/2 & \text{if }m\text{ is even (average the two middle prices)}.
+\end{cases}
+\]
+
+Here, we use ten as the minimum, so with 40 matches we use all 40, with 9 we leave the guess blank.
+
+For example, ten matching 256 GB Redmi Note 13 Pro ads, we averaged the 5th and 6th prices to get $(3.0+3.1)/2=\mathbf{3.05}$ million VND. With 11 matches, we take the 6th price since $(11+1)/2=6$.
+
+\subsubsection{Random Forest}
+Let us use four training ads to see how one tree learns from storage. Prices are in millions of VND.
+
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+Training ad & A & B & C & D\\
+\midrule
+Storage (GB) & 64 & 64 & 256 & 256\\
+Asking price & 4 & 4 & 9 & 9\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Before the split, all four ads get the same guess, $\exp((\ln 4+\ln 9)/2)=6$. The tree chooses the question that reduces the sum of squared log-price errors the most.
+\[
+A,B,C,D
+\quad\xrightarrow{\text{Storage above 128 GB?}}\quad
+\begin{cases}
+A,B \ \longrightarrow\ 4 & \text{if no},\\
+C,D \ \longrightarrow\ 9 & \text{if yes}.
+\end{cases}
+\]
+Each tree learns from a random sample of ads and tries a random set of features at each split and each final group is a \textbf{\textit{leaf}}. Let $T_t(x)$ be the average log price in the leaf that phone $x$ reaches in tree $t$. A forest of $n$ trees averages their log-price guesses. \href{https://doi.org/10.1023/A:1010933404324}{Breiman (2001).}
+\[
+\hat y_{\mathrm{RF}}(x)=\exp\!\left(\frac{1}{n}\sum_{t=1}^{n}T_t(x)\right).
+\]
+For example, suppose two trees predict 4 and 9 million VND for the same phone. The forest averages their log prices and returns $\exp((\ln 4+\ln 9)/2)=6$ million VND.
+
+\subsubsection{XGBoost}
+XGBoost starts with a log-price guess $F_0$ and adds $n$ trees one at a time. Let $r_t$ be the error before tree $t$, the tree learns a correction $h_t(x)$ for ads with similar errors and the learning rate $\eta$ controls how much of each correction we use. \href{https://arxiv.org/abs/1603.02754}{Chen and Guestrin (2016).}
+\begin{align*}
+r_t &= \ln(y)-F_{t-1}(x),\\
+F_t(x) &= F_{t-1}(x)+\eta\,h_t(x), \qquad \text{For\hspace{0.1cm}} t=1,\ldots,n,\\
+\hat y_{\mathrm{XGB}}(x) &= \exp(F_n(x)).
+\end{align*}
+For example, suppose the current guess is 4 million VND. If the next tree suggests $h_t(x)=0.20$ and $\eta=0.10$, the log price rises by $0.10\times0.20=0.02$. The new guess is $4{,}000{,}000\times\exp(0.02)\approx\mathbf{4{,}080{,}805}$ VND.
+
+\subsubsection{Evaluation Metrics}
+Let $N$ be the number of ads we want to price and $n$ the number that got a guess. For each of those $n$ ads, let $e_i=\hat y_i-y_i$ be the difference between the guess and the asking price. Let $\bar y$ be the mean asking price of those ads.
+\begin{align*}
+\mathrm{MAE} &= \frac{1}{n}\sum_{i=1}^{n}|e_i| &
+\mathrm{RMSE} &= \sqrt{\frac{1}{n}\sum_{i=1}^{n}e_i^2} \\[3pt]
+R^2 &= 1-\frac{\sum_{i=1}^{n}e_i^2}{\sum_{i=1}^{n}(y_i-\bar y)^2} &
+\mathrm{Coverage} &= 100\%\times\frac{n}{N}
+\end{align*}
+\[
+\text{Median absolute percentage error}
+=\operatorname{median}_{i=1,\ldots,n}\left(100\%\times\frac{|e_i|}{y_i}\right).
+\]
+MAE gives the average size of a mistake in VND. RMSE gives more weight to large mistakes. An $R^2$ of 1 means a perfect fit, 0 means the same squared error as guessing the mean price. The median percentage gives the middle error as a share of the price. Coverage tells us how often a model can give a price.
+
+\mlpagebreak
+\subsection{Model Training and Hyperparameter Selection}
+Here, we joined the 18 phone details to the first asking price and posting date by listing ID and used the groups in the \texttt{split} column to check how well a model trained on older ads could price later ones.
+
+\begin{center}
+
+\begin{tabular}{llrl}
+\toprule
+Group & Posting days in 2026 & Listings & Use \\
+\midrule
+Training & 5 Aug--12 Nov  & 19,914 & Learn the model \\
+Validation & 13--19 Nov & 5,212 & Choose the settings \\
+Test & 20--27 Nov & 5,621 & Check the saved models \\
+No group & 28 Nov--2 Dec & 3,477 & Leave out of these runs \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsubsection{Model Inputs}
+We used yes/no columns for brand, model, condition and location. For example, the Apple column is 1 for an iPhone and 0 for other brands. Within each field, values seen fewer than five times in training shared one column.
+
+Storage, battery health, photo count, the seller's past sales count and ten text checks brought the total to 18 inputs. We marked missing numbers and filled them with each field's training median.
+
+After choosing the settings, we added the months since launch as input 19. For an unknown age, the forest used $-1$ and XGBoost learned which branch to take.
+
+For example, a seller asked 3,150,000 VND for a 64 GB iPhone XS Max. One forest tree checked storage ($64\leq96$ GB). XGBoost checked the model's age at posting ($97.6>70.5$ months). For this training ad, the forest predicted \textbf{3,036,466 VND} and XGBoost predicted \textbf{3,169,558 VND}.
+
+\subsubsection{Hyperparameter Selection on the Validation Set}
+The baseline needed $k=10$ matches. We used 18 inputs and fixed the seed at 42 to repeat the runs. We chose the lowest MAE for each model on the same 5,212 validation ads.
+
+{\centering\small
+\begin{tabular}[t]{@{}rr@{}}
+\toprule
+\multicolumn{2}{c}{\textbf{Random Forest} (100 trees)} \\
+\midrule
+Minimum leaf size & MAE (VND) \\
+\midrule
+1 & \textbf{1,415,688} \\
+2 & 1,468,939 \\
+5 & 1,637,326 \\
+7 & 1,698,869 \\
+\bottomrule
+\end{tabular}
+\hspace{2em}
+\begin{tabular}[t]{@{}rrr@{}}
+\toprule
+\multicolumn{3}{c}{\textbf{XGBoost} (learning rate 0.10)} \\
+\midrule
+Trees & Depth & MAE (VND) \\
+\midrule
+250 & 5 & 1,837,551 \\
+500 & 5 & 1,624,301 \\
+500 & 7 & 1,503,221 \\
+750 & 7 & 1,432,701 \\
+750 & 9 & \textbf{1,400,353} \\
+\bottomrule
+\end{tabular}
+\par}
+
+\textbf{Random Forest.} With 100 trees, a minimum of one ad per leaf gave the lowest MAE. This lets a tree keep rare phones in separate groups.
+
+\vspace{0.2cm}
+
+\textbf{XGBoost.} We kept the learning rate at $0.10$ so each tree made a small change and we could compare tree count and depth fairly. The best run used 750 trees and depth 9, the largest values we tried. Larger models risk \emph{overfitting} which may fit old ads too closely and make bigger errors on new ads.
+
+\mlpagebreak
+\subsection{Experimental Results}
+\subsubsection{Validation and Test Scores}
+Both tree models use 19 inputs here. MAE and RMSE are in \textbf{millions of VND}. Error \% is the median absolute percentage error. Each row measures errors on the ads that model priced.
+
+\begin{center}
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+Model & Priced & Coverage & MAE & RMSE & $R^2$ & Error \% \\
+\midrule
+\multicolumn{7}{l}{\emph{Validation (19,914 training listings, 5,212 to price)}} \\
+Median baseline & 3,176 & 60.94\% & 1.239 & 2.012 & 0.943 & 11.36 \\
+Random Forest   & 5,212 & 100\%   & 1.407 & 2.593 & 0.890 & 17.03 \\
+XGBoost         & 5,212 & 100\%   & 1.399 & 2.559 & 0.893 & 16.83 \\
+\midrule
+\multicolumn{7}{l}{\emph{Test (25,126 training listings, 5,621 to price)}} \\
+Median baseline & 3,630 & 64.58\% & 1.242 & 2.088 & 0.931 & 12.45 \\
+Random Forest   & 5,621 & 100\%   & 1.468 & 2.672 & 0.872 & 17.59 \\
+XGBoost         & 5,621 & 100\%   & 1.343 & 2.491 & 0.889 & 16.78 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+For a fair comparison of all three methods, we now keep only the listings where all three gave a price. Every model has 100\% coverage \emph{inside this smaller group}. The following MAEs are in VND per listing.
+
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+Shared group & Listings & Median baseline & Random Forest & XGBoost \\
+\midrule
+Validation & 3,176 & 1,238,869 & 1,309,075 & 1,348,107 \\
+Test       & 3,630 & 1,241,802 & 1,407,816 & 1,272,113 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsubsection{Baseline Coverage and Test Errors}
+The baseline skipped an ad if the model, storage or condition was missing or if fewer than ten training ads matched. Both tree models priced all 5,621 test ads.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.15cm,y=1cm,font=\sffamily\small]
+  % The widths show each group's share of the 5,621 test listings.
+  \fill[blue!46!black] (0,0) rectangle (64.58,1.35);
+  \fill[blue!10!gray!22] (64.58,0) rectangle (100,1.35);
+  \node[align=center,white] at (32.29,.675)
+    {\textbf{All three models}\\[3pt]3,630 ads (64.58\%)};
+  \node[align=center] at (82.29,.675)
+    {\textbf{Only the two tree models}\\[3pt]1,991 ads (35.42\%)};
+\end{tikzpicture}
+\caption{Test ads grouped by which models gave a price.}
+\label{fig:ml-test-coverage}
+\end{figure}
+
+\mlpagebreak
+\begin{figure}[ht]
+{\centering
+% Mean absolute differences from results/test_predictions.csv, grouped by
+% whether the Median baseline column contains a price. Units are million VND.
+\begin{tikzpicture}[x=5.9cm,y=0.8cm,font=\sffamily\small]
+  \definecolor{medianbar}{HTML}{AA621D}
+  \definecolor{forestbar}{HTML}{405A89}
+  \definecolor{boostbar}{HTML}{08786F}
+  \foreach \tick in {0,0.5,1.0,1.5} {
+    \draw[black!16] (\tick,0) -- (\tick,2.05) (\tick,2.95) -- (\tick,5.75);
+    \node[below] at (\tick,0) {\tick};
+  }
+  \node[anchor=west,font=\sffamily\bfseries] at (-.56,6.12)
+    {All three models gave a price (3,630 ads)};
+  \node[anchor=west,font=\sffamily\bfseries] at (-.56,2.45)
+    {Only the tree models gave a price (1,991 ads)};
+  \foreach \model/\height/\mae/\barcolor in {
+    Median baseline/5.25/1.242/medianbar,
+    Random Forest/4.35/1.408/forestbar,
+    XGBoost/3.45/1.272/boostbar,
+    Random Forest/1.55/1.578/forestbar,
+    XGBoost/0.65/1.473/boostbar} {
+    \node[anchor=east] at (0,\height) {\model};
+    \fill[\barcolor] (0,{\height-.26}) rectangle (\mae,{\height+.26});
+    \node[anchor=west] at (\mae,\height) {\mae};
+  }
+  \node at (.8,-.78) {Mean absolute error (million VND)};
+\end{tikzpicture}
+\caption{MAE for each group of test ads. Lower values mean smaller errors.}
+\label{fig:ml-group-mae}
+\par}
+
+\medskip
+The baseline had the lowest MAE on the 3,630 shared ads. Both tree models had higher MAE on the other 1,991 ads. In this group, XGBoost's MAE was about \textbf{105,000 VND} lower than Random Forest's.
+\end{figure}
+
+\subsubsection{Test Errors by Brand}
+We compared MAE in VND on shared test ads for the three most common brands.
+
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Brand & Shared ads & Median baseline & Random Forest & XGBoost\\
+\midrule
+Apple   & 2,478 & 1,317,906 & 1,468,632 & \textbf{1,262,417}\\
+Samsung &   470 & \textbf{1,245,075} & 1,386,320 & 1,413,962\\
+Xiaomi  &   380 & \textbf{689,469} & 994,992 & 977,763\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+XGBoost had the lowest MAE for Apple, which made up 68\% of all shared ads. The baseline had the lowest MAE for Samsung and Xiaomi.
+
+\subsubsection{XGBoost Feature Importance}
+Each feature's score is the sum of its column scores. Higher scores show which features helped XGBoost reduce training error the most.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=.118cm,y=.78cm,font=\sffamily\small]
+  \definecolor{mlboost}{HTML}{08786F}
+  \foreach \name/\rownum/\share in {
+    Phone model/4/76.36,Brand/3/10.44,Launch age/2/9.09,
+    Storage/1/1.18,Location/0/1.10} {
+    \node[anchor=east] at (0,\rownum) {\name};
+    \fill[mlboost] (0,{\rownum-.24}) rectangle (\share,{\rownum+.24});
+    \node[anchor=west] at (\share,\rownum) {\share\%};
+  }
+\end{tikzpicture}
+\caption{The five most important features in XGBoost.}
+\label{fig:ml-inputs}
+\end{figure}
+
+The phone model had the highest score (76.36\%). The 9.09\% score for launch age does not mean that prices fall by 9.09\% each month.
+
+\mlpagebreak
+\subsection{Discussion and Limitations}
+The baseline had the lowest MAE on the ads that all three models could price, but it gave no price for over a third of the test ads. We chose XGBoost for the demo because it priced every test ad and had a lower MAE than Random Forest. Adding launch age reduced XGBoost's validation MAE by only 1,295 VND per ad. A reason may be that the model name already gives us a clue about when the phone came out.
+
+\textbf{Limitations}
+\begin{itemize}
+  \item Some ads lack storage or battery details. We also do not know the launch dates of many phone models.
+  \item The training data may have few or no ads for a newly released phone.
+  \item When a new phone comes out, prices for older models may drop. Launch age alone cannot tell us when or how much prices will change.
+  \item We give old and recent ads the same weight during training, even when older prices no longer match the market.
+\end{itemize}
+
+\subsection{Future Work}
+We propose collecting and cleaning new ads each month, then training the models again with both old and new ads. We could also track MAE each week and retrain earlier if errors keep rising.
+
+With \emph{recency weighting}, newer ads have more influence on the model. Let $d_i$ be the number of days between the posting date of ad $i$ and the latest posting date in the training set. The weight falls by half every $h$ days.
+\[
+w_i = 2^{-d_i/h}
+\]
+For example, with $h=30$, an ad from the latest training date has weight $1$. Ads from 30 and 60 days earlier have weights $0.5$ and $0.25$.
+
+As we collect more data, we could test a \emph{sliding window}. Each month, we would add the newest month of ads and drop the oldest one. We would compare these methods on the same later ads and check both MAE and coverage, especially for rare phone models.
