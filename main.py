@@ -5,6 +5,7 @@ Run from the project folder:
 """
 
 import json
+import math
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -178,11 +179,12 @@ def show_verdict(listed, predicted):
     gap = listed / predicted - 1
     st.metric("Giá rao trong tin (Listed price)", f"{listed:,.0f} VND",
               delta=f"{gap:+.0%} so với dự đoán (vs. predicted)", delta_color="inverse")
-    if gap <= bargain:
+    # Treat floating-point rounding at the inclusive thresholds as equality.
+    if gap <= bargain or math.isclose(gap, bargain, rel_tol=0.0, abs_tol=1e-12):
         st.success(f"🟢 **Giá hời (Bargain).** Rẻ hơn dự đoán {-gap:.0%}. "
                    "Nên kiểm tra kỹ máy vì giá thấp bất thường có thể do lỗi chưa nói rõ. "
                    "Check the phone carefully: a very low price can hide a problem.")
-    elif gap >= overpriced:
+    elif gap >= overpriced or math.isclose(gap, overpriced, rel_tol=0.0, abs_tol=1e-12):
         st.error(f"🔴 **Giá cao (Overpriced).** Đắt hơn dự đoán {gap:.0%}. "
                  "Bạn có thể thương lượng giảm giá. You have room to negotiate.")
     else:
