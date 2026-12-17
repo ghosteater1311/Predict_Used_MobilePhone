@@ -80,8 +80,9 @@ From the project root, run one of these commands.
   Windows PowerShell    .\.venv\Scripts\python.exe eda.py
   Linux/macOS           python eda.py
 
-The script reads clean.csv, bao_cao_loai.csv, bao_cao_thieu.csv and
-nhat_ky_quet_20261202.csv from data/. It creates data/eda_summary.json
+The script reads clean.csv, bao_cao_loai.csv, bao_cao_thieu.csv,
+nhat_ky_quet_20261202.csv and labels.csv from data/. Chart 4 uses the
+official T5 labels, including the repost correction. It creates data/eda_summary.json
 and five PNGs in slides/charts/ covering price distribution, brands,
 iPhone generations, disappearance by price gap and missing values.
 A listing disappearing within 72 hours does not confirm a sale.

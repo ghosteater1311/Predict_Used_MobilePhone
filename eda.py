@@ -1,10 +1,11 @@
 """EDA v3 for the Chợ Tốt used phone project (T10 in the team plan, 4 Dec 2026).
 
-Inputs (from the team Drive, pulled 4 Dec into data/raw/drive_20261204/):
-  - cleaning/data cleaning/clean.csv       Huân's T2 output (Drop rules applied, split column)
-  - cleaning/data cleaning/bao_cao_thieu.csv  missing % before/after cleaning
-  - cleaning/data cleaning/bao_cao_loai.csv   rows dropped per rule
-  - freeze/freeze data/data crawling - nhat_ky_quet1202.csv  scan log (T1 freeze, 2 Dec)
+Inputs (from the frozen project snapshot):
+  - data/clean.csv                Huân's T2 output (Drop rules applied, split column)
+  - data/bao_cao_thieu.csv         missing % before/after cleaning
+  - data/bao_cao_loai.csv          rows dropped per rule
+  - data/nhat_ky_quet_20261202.csv scan log (T1 freeze, 2 Dec)
+  - data/labels.csv               official T5 labels, including repost correction
 Rules follow the plan's Overview tab: target = gia_ban_dau (asking price), split by posting date,
 "đã mua" = ad disappeared (not a sale), scan times are UTC.
 Outputs: slides/charts/0[1-5]_*.png, data/eda_summary.json
@@ -60,7 +61,6 @@ df["price"] = pd.to_numeric(df["gia_ban_dau"], errors="coerce")  # target: first
 df["hours"] = pd.to_numeric(df["so_gio_ton_tai"], errors="coerce")
 df["posted"] = pd.to_datetime(df["thoi_gian_dang"], errors="coerce")
 df["gone"] = df["trang_thai"].eq("đã mua")
-df["gone_72h"] = df["gone"] & df["hours"].le(72)
 
 S = {"source": "clean.csv from team Drive (data cleaning.zip, 3 Dec 00:03)"}
 S["rows_clean"] = len(df)
@@ -148,8 +148,14 @@ for sp in ["val", "test"]:
     }
 
 # ---------- chart 4: gone within 72 h by price gap (T5 label definition) ----------
-# Ads posted 5–27 Nov (tracker running, at least 72 h of tracking), gap vs train medians.
+# T5-labelled ads posted 5–27 Nov with an available train peer median.
 win = df[df["posted"].between("2026-11-05", "2026-11-28") & df["peer_median"].notna()].copy()
+# Use T5 as the single source of truth. Unlabelled ads are outside the T5 cohort.
+t5 = pd.read_csv(SRC / "labels.csv", dtype={"list_id": str},
+                 usecols=["list_id", "gone_72h"])
+if not t5["list_id"].is_unique or not t5["gone_72h"].isin([0, 1]).all():
+    raise ValueError("labels.csv must have unique list_id and binary gone_72h.")
+win = win.merge(t5, on="list_id", how="inner", validate="one_to_one")
 win["gap"] = win["price"] / win["peer_median"] - 1
 edges = [-np.inf, -0.2, -0.05, 0.05, 0.2, np.inf]
 labels = ["> 20% below", "5–20% below", "Within ±5%", "5–20% above", "> 20% above"]
