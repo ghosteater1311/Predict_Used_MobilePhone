@@ -296,13 +296,13 @@ The baseline had the lowest MAE on the ads that all three models could price, bu
   \item We give old and recent ads the same weight during training, even when older prices no longer match the market.
 \end{itemize}
 
-\subsection{Future Work}
-We propose collecting and cleaning new ads each month, then training the models again with both old and new ads. We could also track MAE each week and retrain earlier if errors keep rising.
+% \subsection{Future Work}
+% We propose collecting and cleaning new ads each month, then training the models again with both old and new ads. We could also track MAE each week and retrain earlier if errors keep rising.
 
-With \emph{recency weighting}, newer ads have more influence on the model. Let $d_i$ be the number of days between the posting date of ad $i$ and the latest posting date in the training set. The weight falls by half every $h$ days.
-\[
-w_i = 2^{-d_i/h}
-\]
-For example, with $h=30$, an ad from the latest training date has weight $1$. Ads from 30 and 60 days earlier have weights $0.5$ and $0.25$.
+% With \emph{recency weighting}, newer ads have more influence on the model. Let $d_i$ be the number of days between the posting date of ad $i$ and the latest posting date in the training set. The weight falls by half every $h$ days.
+% \[
+% w_i = 2^{-d_i/h}
+% \]
+% For example, with $h=30$, an ad from the latest training date has weight $1$. Ads from 30 and 60 days earlier have weights $0.5$ and $0.25$.
 
-As we collect more data, we could test a \emph{sliding window}. Each month, we would add the newest month of ads and drop the oldest one. We would compare these methods on the same later ads and check both MAE and coverage, especially for rare phone models.
+% As we collect more data, we could test a \emph{sliding window}. Each month, we would add the newest month of ads and drop the oldest one. We would compare these methods on the same later ads and check both MAE and coverage, especially for rare phone models.

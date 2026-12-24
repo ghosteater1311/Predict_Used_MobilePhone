@@ -6,3 +6,5 @@ ipykernel==7.4.0
 nbformat==5.11.1
 joblib==1.6.0
 streamlit==1.68.0
+tzdata
+matplotlib>=3.10.8,<4
