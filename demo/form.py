@@ -118,5 +118,5 @@ def predict_section():
     with col2:  
         today = datetime.now(ZoneInfo(TIMEZONE)).date()
         date = st.date_input("Ngày định giá", today, format="DD/MM/YYYY",
-                             help="Dùng để tính tuổi của dòng máy. Used to work out how old the model is.")
+                             help="Dùng để tính tuổi của dòng máy")
     return model_name, date

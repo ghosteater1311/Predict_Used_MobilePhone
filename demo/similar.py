@@ -30,7 +30,7 @@ def show_similar(phone, listed):
     same, storage_matched = find_similar(phone)
     what = phone["dong_may"] + (f" {storage_label(int(phone['dung_luong_gb']))}"
                                 if storage_matched else "")
-    st.subheader(f"4. Tin tương tự (Similar listings): {what}")
+    st.subheader(f"4. Tin tương tự: {what}")
     if same.empty:
         st.info("Chưa có tin nào cho máy này trong dữ liệu. No ads for this phone in the data.")
         return
@@ -42,9 +42,9 @@ def _show_summary(same, listed):
     prices = same["gia_ban_dau"]
     gone = same[same["trang_thai"] == "đã mua"]
     col1, col2, col3 = st.columns(3)
-    col1.metric("Số tin (Ads)", f"{len(same):,}")
-    col2.metric("Giá rao giữa (Median price)", f"{prices.median():,.0f}")
-    col3.metric("Tin đã biến mất (Gone ads), giá giữa",
+    col1.metric("Số tin", f"{len(same):,}")
+    col2.metric("Giá rao giữa", f"{prices.median():,.0f}")
+    col3.metric("Tin đã biến mất, giá giữa",
                 f"{gone['gia_ban_dau'].median():,.0f}" if len(gone) else "–",
                 help="Giá rao ban đầu giữa của các tin đã không còn trên Chợ Tốt (thường là đã bán). "
                      "Median first price of ads that left Chợ Tốt, usually because they sold.")
@@ -60,27 +60,26 @@ def _show_summary(same, listed):
 def _show_table(same):
     table = same.head(SIMILAR_SHOWN)
     table = pd.DataFrame({
-        "Ngày đăng (Posted)": table["thoi_gian_dang"].dt.strftime("%d/%m/%Y"),
-        "Tiêu đề (Title)": table["tieu_de"],
-        "Giá rao đầu (First price)": table["gia_ban_dau"],
-        "Giá cuối (Last price)": table["gia"],
+        "Ngày đăng": table["thoi_gian_dang"].dt.strftime("%d/%m/%Y"),
+        "Tiêu đề": table["tieu_de"],
+        "Giá rao đầu": table["gia_ban_dau"],
+        "Giá cuối": table["gia"],
         "Pin %": table["pin_pct"],
         "Tình trạng": table["tinh_trang"].str.replace("Đã sử dụng ", "", regex=False),
-        "Tỉnh (Province)": table["tinh"],
+        "Tỉnh": table["tinh"],
         "Trạng thái (Status)": table["trang_thai"].map(
-            {"đã mua": "Đã biến mất (gone)", "đang rao": "Còn rao (listed)"}),
-        "Số ngày trên sàn (Days up)": (table["so_gio_ton_tai"] / 24).round(1),
+            {"đã mua": "Đã biến mất", "đang rao": "Còn rao"}),
+        "Số ngày trên sàn": (table["so_gio_ton_tai"] / 24).round(1),
         "Link": "https://www.chotot.com/" + table["list_id"].astype(str) + ".htm",
     })
     st.dataframe(
         table, hide_index=True, width="stretch",
         column_config={
-            "Giá rao đầu (First price)": st.column_config.NumberColumn(format="localized"),
-            "Giá cuối (Last price)": st.column_config.NumberColumn(format="localized"),
+            "Giá rao đầu": st.column_config.NumberColumn(format="localized"),
+            "Giá cuối": st.column_config.NumberColumn(format="localized"),
             "Link": st.column_config.LinkColumn(display_text="Mở tin"),
         },
     )
     st.caption(f"Hiện {len(table)} tin gần nhất với máy của bạn: cùng tình trạng, % pin gần nhất, "
                "cùng tỉnh, rồi tin mới nhất. Dữ liệu quét từ Chợ Tốt, 08 đến 12/2026; "
-               "tin cũ có thể đã bị gỡ. Closest matches first: same condition, nearest battery %, "
-               "same province, then newest. Old ads may no longer open.")
+               "tin cũ có thể đã bị gỡ.")

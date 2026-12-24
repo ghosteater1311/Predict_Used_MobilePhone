@@ -11,14 +11,14 @@ def show_verdict(listed, predicted):
     st.metric("Giá rao trong tin (Listed price)", f"{listed:,.0f} VND",
               delta=f"{gap:+.0%} so với dự đoán (vs. predicted)", delta_color="inverse")
     if gap <= bargain:
-        st.success(f"🟢 **Giá hời (Bargain).** Rẻ hơn dự đoán {-gap:.0%}. "
+        st.success(f"🟢 **Giá hời.** Rẻ hơn dự đoán {-gap:.0%}. "
                    "Nên kiểm tra kỹ máy vì giá thấp bất thường có thể do lỗi chưa nói rõ. "
-                   "Check the phone carefully: a very low price can hide a problem.")
+                   )
     elif gap >= overpriced:
-        st.error(f"🔴 **Giá cao (Overpriced).** Đắt hơn dự đoán {gap:.0%}. "
-                 "Bạn có thể thương lượng giảm giá. You have room to negotiate.")
+        st.error(f"🔴 **Giá cao.** Đắt hơn dự đoán {gap:.0%}. "
+                 "Bạn có thể thương lượng giảm giá.")
     else:
-        st.info("⚪ **Giá hợp lý (Fair price).** Gần với giá dự đoán. Close to the predicted price.")
+        st.info("⚪ **Giá hợp lý.** Gần với giá dự đoán.")
     st.caption(
         f"Cách phân loại: giá rao thấp hơn dự đoán từ {-bargain:.0%} trở lên là hời, cao hơn từ "
         f"{overpriced:.0%} trở lên là giá cao, còn lại là hợp lý. Ngưỡng này do nhóm chọn trên tập "
